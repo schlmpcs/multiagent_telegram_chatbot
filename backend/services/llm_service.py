@@ -11,10 +11,10 @@ class LLMService:
         self.llm = ChatOpenAI(
             model="gpt-4o-mini",
             temperature=0.1, 
-            max_tokens=300, 
+            max_tokens=1000, 
             openai_api_key=settings.OPENAI_API_KEY,
             max_retries=1,
-            timeout=10.0 
+            timeout=45.0 
         )
 
     async def generate_response(self, system_prompt: str, user_query: str, context: str = "", history: list = None) -> str:

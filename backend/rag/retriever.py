@@ -19,11 +19,11 @@ class Retriever:
         self.analyzer = QueryAnalyzer()
         self.cache_service = CacheService() # Optimization: Use cache
 
-    async def retrieve(self, query: str, top_k: int = 4, score_threshold: float = 0.40) -> Dict:
+    async def retrieve(self, query: str, top_k: int = 20, score_threshold: float = 0.40) -> Dict:
         """
         Optimized Retrieval:
         1. Check Cache
-        2. Pinecone (top_k=4)
+        2. Pinecone (top_k=20)
         3. Filter
         """
         if not query or not query.strip():
@@ -42,16 +42,7 @@ class Retriever:
                 logger.info("Retriever: Cache hit")
                 return cached_result
 
-            # Optimization: Skip Query Analysis for speed if not strictly needed for retrieval
-            # Or run it in parallel? For now, let's keep it but maybe simplify.
-            # actually, let's skip it for raw speed as requested, or make it async non-blocking?
-            # The user asked for speed. Query analysis adds latency.
-            # Let's keep it but rely on the fact that we optimized the LLM it uses?
-            # Wait, QueryAnalyzer uses LLM. That's slow (1s+).
-            # REMOVING QueryAnalyzer from the hot path for "Ultra-fast" mode unless essential.
-            # If we need it, we should cache it too.
-            # For now, let's comment it out to meet the < 2s goal.
-            # analysis = await self.analyzer.analyze(query) 
+            # Optimization: Skip Query Analysis
             
             logger.info(f"Stage 1: Pinecone query: '{query}'")
             
@@ -100,25 +91,27 @@ class Retriever:
                 "used_fallback": True
             }
 
-    def assemble_context(self, matches: List[dict], max_tokens: int = 2000) -> Tuple[str, List[dict]]:
+    def assemble_context(self, matches: List[dict], max_tokens: int = 2500) -> Tuple[str, List[dict]]:
         """
         Assemble context from matches:
-        - Deduplicate
+        - Deduplicate by content (to handle duplicate index entries)
         - Sort by score
         - Limit by token count (approximate)
         """
         unique_matches = []
-        seen_ids = set()
+        seen_content_hashes = set()
         
-        # Deduplicate based on ID or text content
+        # Sort by score (descending) first to keep best version of duplicate
+        matches.sort(key=lambda x: x['score'], reverse=True)
+        
         for match in matches:
-            match_id = match['id']
-            if match_id not in seen_ids:
-                seen_ids.add(match_id)
+            text = match['metadata'].get('text', '')
+            # Create a hash of the content to identify duplicates
+            content_hash = hashlib.md5(text.strip().encode()).hexdigest()
+            
+            if content_hash not in seen_content_hashes:
+                seen_content_hashes.add(content_hash)
                 unique_matches.append(match)
-        
-        # Sort by score (descending)
-        unique_matches.sort(key=lambda x: x['score'], reverse=True)
         
         final_context_parts = []
         final_sources = []
